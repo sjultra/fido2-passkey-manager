@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="csrf-token" content="__CSRF_TOKEN__" />
+  <title>FIDO2 Passkey Manager</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #19233d;
+      --border: #273356;
+      --text: #e6ecff;
+      --muted: #93a3c8;
+      --accent: #5b8cff;
+      --accent-hover: #76a0ff;
+      --danger: #ef4444;
+      --danger-hover: #f87171;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-top: 2px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin: 0 0 12px 0;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .stat-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .stat-value {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-top: 2px;
+      word-break: break-all;
+    }
+    .mono { font-family: var(--mono); font-size: 0.85em; }
+    input, select, button {
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    input[type="text"], input[type="password"], select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      outline: none;
+    }
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    button.danger {
+      background: transparent;
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+    button.danger:hover:not(:disabled) {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.4); }
+    .badge.warn { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .badge.ssh { color: #93c5fd; border-color: rgba(91, 140, 255, 0.5); }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.error {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    .banner.info {
+      background: rgba(91, 140, 255, 0.15);
+      border: 1px solid rgba(91, 140, 255, 0.45);
+      color: #dbeafe;
+    }
+    .banner.success {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #bbf7d0;
+    }
+    .cred-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cred-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: flex-start;
+    }
+    .cred-main { flex: 1 1 520px; min-width: 0; }
+    .cred-rp {
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .cred-meta {
+      margin-top: 6px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 6px 16px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .cred-meta strong { color: var(--text); font-weight: 500; }
+    .cred-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    dialog {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 460px;
+      width: 92vw;
+    }
+    dialog::backdrop {
+      background: rgba(4, 8, 18, 0.72);
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .empty {
+      color: var(--muted);
+      text-align: center;
+      padding: 28px 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>FIDO2 Passkey Manager</h1>
+        <div class="subtitle">Local CTAP2 Credential Management over USB HID (127.0.0.1 only)</div>
+      </div>
+      <div class="toolbar">
+        <select id="deviceSelect" aria-label="Select FIDO2 device"></select>
+        <button id="refreshBtn" type="button">Refresh Devices</button>
+        <span id="sessionBadge" class="badge">Locked</span>
+        <button id="lockBtn" type="button" style="display:none;">Lock PIN</button>
+        <button id="changePinBtn" type="button">Change PIN</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" role="alert"></div>
+
+    <section class="card" id="deviceCard">
+      <div class="card-title">
+        <span>Authenticator Diagnostics</span>
+        <span id="capBadge" class="badge">Checking...</span>
+      </div>
+      <div id="deviceGrid" class="grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>Unlock &amp; Inspect Discoverable Passkeys</span>
+        <span id="capacitySummary" class="badge">PIN required</span>
+      </div>
+      <form id="unlockForm" class="row">
+        <input id="pinInput" type="password" autocomplete="off" placeholder="Enter FIDO2 PIN" />
+        <label class="checkbox-label">
+          <input id="rememberPin" type="checkbox" checked />
+          Keep unlocked in server RAM (3 min)
+        </label>
+        <button id="loadCredsBtn" class="primary" type="submit">Load Passkeys</button>
+        <button id="exportJsonBtn" type="button" disabled>Export JSON</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>Stored Passkeys (<span id="credCount">0</span>)</span>
+        <div class="row">
+          <input id="searchInput" type="text" placeholder="Filter by RP, user, or ID..." />
+          <select id="typeFilter" aria-label="Filter credential type">
+            <option value="all">All Types</option>
+            <option value="web">Web Passkeys</option>
+            <option value="ssh">SSH Resident Keys</option>
+          </select>
+        </div>
+      </div>
+      <div id="credList" class="cred-list">
+        <div class="empty">Enter your FIDO2 PIN above and click "Load Passkeys" to enumerate credentials on the key.</div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="deleteDialog">
+    <h3 style="margin-top:0;">Delete Passkey</h3>
+    <p id="deleteWarning" style="color:var(--muted);font-size:0.9rem;"></p>
+    <div class="field">
+      <label for="deleteConfirmRp">Type the Relying Party ID (<span id="deleteExpectedRp" class="mono"></span>) to confirm:</label>
+      <input id="deleteConfirmRp" type="text" autocomplete="off" />
+    </div>
+    <div class="field" id="deletePinRow">
+      <label for="deletePinInput">FIDO2 PIN:</label>
+      <input id="deletePinInput" type="password" autocomplete="off" />
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button id="deleteCancelBtn" type="button">Cancel</button>
+      <button id="deleteConfirmBtn" class="danger" type="button">Permanently Delete</button>
+    </div>
+  </dialog>
+
+  <dialog id="editUserDialog">
+    <h3 style="margin-top:0;">Update Credential User Info</h3>
+    <p id="editUserTarget" class="mono" style="color:var(--muted);font-size:0.85rem;"></p>
+    <div class="field">
+      <label for="editUserName">User Name</label>
+      <input id="editUserName" type="text" />
+    </div>
+    <div class="field">
+      <label for="editUserDisplay">Display Name</label>
+      <input id="editUserDisplay" type="text" />
+    </div>
+    <div class="field" id="editPinRow">
+      <label for="editPinInput">FIDO2 PIN:</label>
+      <input id="editPinInput" type="password" autocomplete="off" />
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button id="editCancelBtn" type="button">Cancel</button>
+      <button id="editSaveBtn" class="primary" type="button">Save Changes</button>
+    </div>
+  </dialog>
+
+  <dialog id="changePinDialog">
+    <h3 style="margin-top:0;">Change FIDO2 PIN</h3>
+    <div class="field">
+      <label for="oldPinInput">Current PIN</label>
+      <input id="oldPinInput" type="password" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="newPinInput">New PIN</label>
+      <input id="newPinInput" type="password" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="newPinConfirmInput">Confirm New PIN</label>
+      <input id="newPinConfirmInput" type="password" autocomplete="off" />
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button id="pinCancelBtn" type="button">Cancel</button>
+      <button id="pinSaveBtn" class="primary" type="button">Change PIN</button>
+    </div>
+  </dialog>
+
+  <script>
+    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').getAttribute("content");
+    const state = {
+      devices: [],
+      selectedPath: null,
+      inventory: null,
+      unlocked: false,
+      pendingDelete: null,
+      pendingEdit: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showBanner(kind, message) {
+      const el = $("banner");
+      el.className = `banner show ${kind}`;
+      el.textContent = message;
+    }
+
+    function clearBanner() {
+      const el = $("banner");
+      el.className = "banner";
+      el.textContent = "";
+    }
+
+    async function api(path, options = {}) {
+      const headers = {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": CSRF_TOKEN,
+        ...(options.headers || {}),
+      };
+      const resp = await fetch(path, { ...options, headers });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const detail = typeof data.detail === "object" && data.detail !== null
+          ? data.detail.message || JSON.stringify(data.detail)
+          : data.detail || `Request failed (${resp.status})`;
+        throw new Error(detail);
+      }
+      return data;
+    }
+
+    function addStat(container, label, value, mono = false) {
+      const box = document.createElement("div");
+      box.className = "stat";
+      const lbl = document.createElement("div");
+      lbl.className = "stat-label";
+      lbl.textContent = label;
+      const val = document.createElement("div");
+      val.className = mono ? "stat-value mono" : "stat-value";
+      val.textContent = value ?? "-";
+      box.append(lbl, val);
+      container.appendChild(box);
+    }
+
+    function renderSelectedDevice() {
+      const grid = $("deviceGrid");
+      grid.replaceChildren();
+      const dev = state.devices.find((d) => d.path === state.selectedPath);
+      if (!dev) {
+        $("capBadge").textContent = "No device";
+        $("capBadge").className = "badge warn";
+        addStat(grid, "Status", "Plug in a FIDO2 security key and click Refresh Devices");
+        return;
+      }
+
+      $("capBadge").textContent = dev.supports_cred_mgmt ? "CredMgmt Supported" : "CredMgmt Unsupported";
+      $("capBadge").className = dev.supports_cred_mgmt ? "badge ok" : "badge warn";
+
+      addStat(grid, "Product", dev.product_name || "FIDO2 Key");
+      addStat(grid, "Firmware", dev.firmware_version || "-");
+      addStat(grid, "VID / PID", `${dev.vid_hex || "-"} / ${dev.pid_hex || "-"}`, true);
+      addStat(grid, "AAGUID", dev.aaguid || "-", true);
+      addStat(
+        grid,
+        "FIDO2 PIN",
+        dev.pin_set ? `Set (${dev.pin_retries ?? "?"} retries left)` : "Not Set"
+      );
+      addStat(
+        grid,
+        "Remaining Slots",
+        dev.remaining_disc_creds !== null && dev.remaining_disc_creds !== undefined
+          ? String(dev.remaining_disc_creds)
+          : "Unknown"
+      );
+      addStat(grid, "CTAP Versions", (dev.versions || []).join(", ") || "-");
+      addStat(grid, "Extensions", (dev.extensions || []).join(", ") || "-");
+    }
+
+    async function refreshSession() {
+      try {
+        const s = await api("/api/session");
+        state.unlocked = Boolean(s.unlocked);
+        const badge = $("sessionBadge");
+        const lockBtn = $("lockBtn");
+        if (state.unlocked) {
+          badge.textContent = `Unlocked (${s.ttl_seconds_remaining}s)`;
+          badge.className = "badge ok";
+          lockBtn.style.display = "inline-block";
+        } else {
+          badge.textContent = "Locked";
+          badge.className = "badge";
+          lockBtn.style.display = "none";
+        }
+      } catch (_) {}
+    }
+
+    async function refreshDevices() {
+      clearBanner();
+      try {
+        const devices = await api("/api/devices");
+        state.devices = devices;
+        const sel = $("deviceSelect");
+        sel.replaceChildren();
+        if (devices.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "No FIDO2 devices detected";
+          sel.appendChild(opt);
+          state.selectedPath = null;
+        } else {
+          devices.forEach((d, idx) => {
+            const opt = document.createElement("option");
+            opt.value = d.path;
+            opt.textContent = `${d.product_name || "Authenticator"} (${d.firmware_version || "?"}) #${idx + 1}`;
+            sel.appendChild(opt);
+          });
+          if (!state.selectedPath || !devices.some((d) => d.path === state.selectedPath)) {
+            state.selectedPath = devices[0].path;
+          }
+          sel.value = state.selectedPath;
+        }
+        renderSelectedDevice();
+      } catch (err) {
+        showBanner("error", err.message);
+      }
+    }
+
+    function makeKV(label, value, mono = false) {
+      const wrap = document.createElement("div");
+      const k = document.createElement("span");
+      k.textContent = `${label}: `;
+      const v = document.createElement("strong");
+      if (mono) v.className = "mono";
+      v.textContent = value || "-";
+      wrap.append(k, v);
+      return wrap;
+    }
+
+    function renderCredentials() {
+      const list = $("credList");
+      list.replaceChildren();
+
+      if (!state.inventory) {
+        $("credCount").textContent = "0";
+        $("exportJsonBtn").disabled = true;
+        const msg = document.createElement("div");
+        msg.className = "empty";
+        msg.textContent = 'Enter your FIDO2 PIN above and click "Load Passkeys" to enumerate credentials on the key.';
+        list.appendChild(msg);
+        return;
+      }
+
+      $("exportJsonBtn").disabled = false;
+      const meta = state.inventory.metadata;
+      $("capacitySummary").textContent =
+        `${meta.existing_resident_cred_count} stored / ${meta.max_remaining_resident_cred_count} remaining`;
+
+      const q = $("searchInput").value.trim().toLowerCase();
+      const typeFilter = $("typeFilter").value;
+
+      const filtered = state.inventory.credentials.filter((c) => {
+        if (typeFilter === "ssh" && !c.is_ssh_resident) return false;
+        if (typeFilter === "web" && c.is_ssh_resident) return false;
+        if (!q) return true;
+        return [c.rp_id, c.rp_name, c.user_name, c.user_display_name, c.credential_id_b64url, c.user_id_hex]
+          .filter(Boolean)
+          .some((field) => field.toLowerCase().includes(q));
+      });
+
+      $("credCount").textContent = `${filtered.length} of ${state.inventory.credentials.length}`;
+
+      if (filtered.length === 0) {
+        const msg = document.createElement("div");
+        msg.className = "empty";
+        msg.textContent = state.inventory.credentials.length === 0
+          ? "No discoverable passkeys are currently stored on this authenticator."
+          : "No passkeys match your current filter.";
+        list.appendChild(msg);
+        return;
+      }
+
+      const supportsUpdate = Boolean(state.inventory.device.supports_cred_update);
+
+      filtered.forEach((cred) => {
+        const card = document.createElement("div");
+        card.className = "cred-item";
+
+        const main = document.createElement("div");
+        main.className = "cred-main";
+
+        const rpRow = document.createElement("div");
+        rpRow.className = "cred-rp";
+        const rpText = document.createElement("span");
+        rpText.textContent = cred.rp_id;
+        rpRow.appendChild(rpText);
+
+        if (cred.rp_name && cred.rp_name !== cred.rp_id) {
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = cred.rp_name;
+          rpRow.appendChild(badge);
+        }
+        if (cred.is_ssh_resident) {
+          const sshBadge = document.createElement("span");
+          sshBadge.className = "badge ssh";
+          sshBadge.textContent = "SSH Resident";
+          rpRow.appendChild(sshBadge);
+        }
+        if (cred.algorithm) {
+          const algBadge = document.createElement("span");
+          algBadge.className = "badge";
+          algBadge.textContent = cred.curve ? `${cred.algorithm} / ${cred.curve}` : cred.algorithm;
+          rpRow.appendChild(algBadge);
+        }
+
+        const metaGrid = document.createElement("div");
+        metaGrid.className = "cred-meta";
+        metaGrid.appendChild(makeKV("User", cred.user_name || "-"));
+        metaGrid.appendChild(makeKV("Display Name", cred.user_display_name || "-"));
+        metaGrid.appendChild(makeKV("Credential ID", cred.credential_id_b64url, true));
+        metaGrid.appendChild(makeKV("User ID (hex)", cred.user_id_hex, true));
+        if (cred.cred_protect_label) {
+          metaGrid.appendChild(makeKV("credProtect", cred.cred_protect_label));
+        }
+
+        main.append(rpRow, metaGrid);
+
+        const actions = document.createElement("div");
+        actions.className = "cred-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.textContent = "Copy ID";
+        copyBtn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(cred.credential_id_b64url);
+          copyBtn.textContent = "Copied";
+          setTimeout(() => (copyBtn.textContent = "Copy ID"), 1200);
+        });
+        actions.appendChild(copyBtn);
+
+        if (supportsUpdate) {
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.textContent = "Edit User";
+          editBtn.addEventListener("click", () => openEditDialog(cred));
+          actions.appendChild(editBtn);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => openDeleteDialog(cred));
+        actions.appendChild(delBtn);
+
+        card.append(main, actions);
+        list.appendChild(card);
+      });
+    }
+
+    async function loadCredentials(explicitPin) {
+      clearBanner();
+      const pin = explicitPin !== undefined ? explicitPin : $("pinInput").value;
+      const remember = $("rememberPin").checked;
+      $("loadCredsBtn").disabled = true;
+      try {
+        const inventory = await api("/api/credentials/list", {
+          method: "POST",
+          body: JSON.stringify({
+            pin: pin || null,
+            device_path: state.selectedPath,
+            remember_for_session: remember,
+          }),
+        });
+        state.inventory = inventory;
+        if (remember) {
+          $("pinInput").value = "";
+        }
+        await refreshSession();
+        await refreshDevices();
+        renderCredentials();
+      } catch (err) {
+        showBanner("error", err.message);
+        await refreshDevices();
+      } finally {
+        $("loadCredsBtn").disabled = false;
+      }
+    }
+
+    function openDeleteDialog(cred) {
+      state.pendingDelete = cred;
+      $("deleteExpectedRp").textContent = cred.rp_id;
+      $("deleteWarning").textContent =
+        `This will permanently delete the passkey for "${cred.user_name || cred.user_id_hex}" on "${cred.rp_id}" from your hardware key. This cannot be undone.`;
+      $("deleteConfirmRp").value = "";
+      $("deletePinInput").value = "";
+      $("deletePinRow").style.display = state.unlocked ? "none" : "flex";
+      $("deleteDialog").showModal();
+    }
+
+    function openEditDialog(cred) {
+      state.pendingEdit = cred;
+      $("editUserTarget").textContent = `${cred.rp_id} (${cred.credential_id_b64url})`;
+      $("editUserName").value = cred.user_name || "";
+      $("editUserDisplay").value = cred.user_display_name || "";
+      $("editPinInput").value = "";
+      $("editPinRow").style.display = state.unlocked ? "none" : "flex";
+      $("editUserDialog").showModal();
+    }
+
+    $("unlockForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadCredentials();
+    });
+
+    $("refreshBtn").addEventListener("click", refreshDevices);
+    $("deviceSelect").addEventListener("change", (e) => {
+      state.selectedPath = e.target.value;
+      state.inventory = null;
+      renderSelectedDevice();
+      renderCredentials();
+    });
+
+    $("lockBtn").addEventListener("click", async () => {
+      await api("/api/session/lock", { method: "POST" });
+      state.inventory = null;
+      $("pinInput").value = "";
+      await refreshSession();
+      renderCredentials();
+      showBanner("info", "Session locked and PIN cleared from server memory.");
+    });
+
+    $("searchInput").addEventListener("input", renderCredentials);
+    $("typeFilter").addEventListener("change", renderCredentials);
+
+    $("exportJsonBtn").addEventListener("click", () => {
+      if (!state.inventory) return;
+      const blob = new Blob([JSON.stringify(state.inventory, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `fido2-passkeys-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("deleteCancelBtn").addEventListener("click", () => $("deleteDialog").close());
+    $("deleteConfirmBtn").addEventListener("click", async () => {
+      const cred = state.pendingDelete;
+      if (!cred) return;
+      try {
+        await api("/api/credentials/delete", {
+          method: "POST",
+          body: JSON.stringify({
+            pin: $("deletePinInput").value || null,
+            device_path: state.selectedPath,
+            credential_id_b64url: cred.credential_id_b64url,
+            confirm_rp_id: $("deleteConfirmRp").value.trim(),
+            expected_rp_id: cred.rp_id,
+          }),
+        });
+        $("deleteDialog").close();
+        showBanner("success", `Deleted passkey for ${cred.rp_id}.`);
+        await loadCredentials("");
+      } catch (err) {
+        showBanner("error", err.message);
+      }
+    });
+
+    $("editCancelBtn").addEventListener("click", () => $("editUserDialog").close());
+    $("editSaveBtn").addEventListener("click", async () => {
+      const cred = state.pendingEdit;
+      if (!cred) return;
+      try {
+        await api("/api/credentials/update-user", {
+          method: "POST",
+          body: JSON.stringify({
+            pin: $("editPinInput").value || null,
+            device_path: state.selectedPath,
+            credential_id_b64url: cred.credential_id_b64url,
+            user_id_hex: cred.user_id_hex,
+            user_name: $("editUserName").value || null,
+            user_display_name: $("editUserDisplay").value || null,
+          }),
+        });
+        $("editUserDialog").close();
+        showBanner("success", `Updated user metadata for ${cred.rp_id}.`);
+        await loadCredentials("");
+      } catch (err) {
+        showBanner("error", err.message);
+      }
+    });
+
+    $("changePinBtn").addEventListener("click", () => {
+      $("oldPinInput").value = "";
+      $("newPinInput").value = "";
+      $("newPinConfirmInput").value = "";
+      $("changePinDialog").showModal();
+    });
+    $("pinCancelBtn").addEventListener("click", () => $("changePinDialog").close());
+    $("pinSaveBtn").addEventListener("click", async () => {
+      const newPin = $("newPinInput").value;
+      if (newPin !== $("newPinConfirmInput").value) {
+        showBanner("error", "New PIN and confirmation do not match.");
+        return;
+      }
+      try {
+        await api("/api/pin/change", {
+          method: "POST",
+          body: JSON.stringify({
+            old_pin: $("oldPinInput").value,
+            new_pin: newPin,
+            device_path: state.selectedPath,
+          }),
+        });
+        $("changePinDialog").close();
+        await refreshSession();
+        await refreshDevices();
+        showBanner("success", "FIDO2 PIN updated successfully.");
+      } catch (err) {
+        showBanner("error", err.message);
+      }
+    });
+
+    refreshDevices();
+    refreshSession();
+    setInterval(refreshSession, 10000);
+  </script>
+</body>
+</html>
