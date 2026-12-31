@@ -34,12 +34,17 @@ def _cmd_info(manager: FidoManager, args: argparse.Namespace) -> int:
         return 0
 
     if not devices:
-        print("No FIDO2 USB HID devices detected.")
+        print("No FIDO2 or U2F USB HID devices detected.")
         return 1
 
     for idx, dev in enumerate(devices, start=1):
-        print(f"[{idx}] {dev.product_name or 'FIDO2 Authenticator'} (path={dev.path})")
+        print(f"[{idx}] {dev.product_name or 'FIDO Authenticator'} (path={dev.path})")
         print(f"    VID/PID:          {dev.vid_hex} / {dev.pid_hex}")
+        if not dev.supports_ctap2:
+            print(f"    Versions:         {', '.join(dev.versions) or '-'}")
+            print("    CTAP2 Support:    False")
+            print(f"    Status:           {dev.status_note or 'CTAP2 / FIDO2 not supported.'}")
+            continue
         print(f"    Firmware:         {dev.firmware_version} (raw={dev.firmware_raw})")
         print(f"    AAGUID:           {dev.aaguid}")
         print(f"    Versions:         {', '.join(dev.versions)}")

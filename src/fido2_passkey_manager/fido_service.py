@@ -7,7 +7,7 @@ from typing import Any, Callable, Iterator
 
 from fido2.ctap import CtapError
 from fido2.ctap2 import ClientPin, Ctap2, CredentialManagement
-from fido2.hid import CtapHidDevice
+from fido2.hid import CAPABILITY, CtapHidDevice
 from fido2.webauthn import PublicKeyCredentialDescriptor, PublicKeyCredentialUserEntity
 
 from .models import (
@@ -102,6 +102,10 @@ class FidoManager:
             yield selected, ctap2
         except CtapError as exc:
             raise self._map_ctap_error(exc) from exc
+        except ValueError as exc:
+            raise UnsupportedOperationError(
+                f"CTAP2 / FIDO2 not supported by this authenticator: {exc}"
+            ) from exc
         finally:
             self._safe_close(selected)
 
@@ -208,16 +212,56 @@ class FidoManager:
             raise self._map_ctap_error(exc, retries=retries) from exc
         return self._credman_factory(ctap2, client_pin.protocol, token)
 
+    def _build_non_ctap2_device_info(
+        self,
+        dev: Any,
+        reason: Exception | None = None,
+    ) -> DeviceInfo:
+        """Build basic metadata for a U2F-only / non-CTAP2 FIDO HID device."""
+        desc = dev.descriptor
+        vid = getattr(desc, "vid", None)
+        pid = getattr(desc, "pid", None)
+        caps = getattr(dev, "capabilities", None)
+        supports_u2f = isinstance(caps, int) and not bool(caps & CAPABILITY.NMSG)
+
+        if supports_u2f:
+            versions = ["U2F_V2"]
+            status_note = (
+                "CTAP2 / FIDO2 not supported (U2F / CTAP1 only). "
+                "Discoverable passkeys cannot be stored or enumerated on this key."
+            )
+        else:
+            versions = []
+            suffix = f" ({reason})" if reason else ""
+            status_note = f"CTAP2 / FIDO2 not supported{suffix}."
+
+        return DeviceInfo(
+            path=str(desc.path),
+            product_name=getattr(desc, "product_name", None),
+            vid=vid,
+            pid=pid,
+            vid_hex=f"0x{vid:04x}" if isinstance(vid, int) else None,
+            pid_hex=f"0x{pid:04x}" if isinstance(pid, int) else None,
+            versions=versions,
+            pin_set=False,
+            supports_ctap2=False,
+            supports_cred_mgmt=False,
+            supports_cred_update=False,
+            status_note=status_note,
+        )
+
     def list_devices(self) -> list[DeviceInfo]:
-        """Return hardware and CTAP2 details for all connected FIDO2 USB HID keys."""
+        """Return hardware and CTAP2 details for all connected FIDO2/U2F USB HID keys."""
         raw_devices = list(self._device_lister())
         results: list[DeviceInfo] = []
         for dev in raw_devices:
             try:
                 ctap2 = self._ctap2_factory(dev)
                 results.append(self._build_device_info(dev, ctap2))
+            except (ValueError, CtapError) as exc:
+                results.append(self._build_non_ctap2_device_info(dev, reason=exc))
             except Exception:
-                # Skip non-CTAP2 devices cleanly while closing handles.
+                # Skip unexpected non-FIDO devices cleanly while closing handles.
                 continue
             finally:
                 self._safe_close(dev)

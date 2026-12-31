@@ -107,8 +107,10 @@ class DeviceInfo(BaseModel):
     pin_set: bool = False
     pin_retries: int | None = None
     power_cycle_required: bool | None = None
+    supports_ctap2: bool = True
     supports_cred_mgmt: bool = False
     supports_cred_update: bool = False
+    status_note: str | None = None
 
 
 class CredentialMetadata(BaseModel):

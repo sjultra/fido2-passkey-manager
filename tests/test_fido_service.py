@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fido2.ctap import CtapError
 from fido2.ctap2 import CredentialManagement
+from fido2.hid import CAPABILITY
 
 from fido2_passkey_manager.fido_service import (
     DeviceNotFoundError,
@@ -38,13 +39,19 @@ def _make_fake_info(*, cred_mgmt: bool = True, client_pin: bool = True) -> Simpl
 
 
 class _FakeDevice:
-    def __init__(self, path: str = "dev-1"):
+    def __init__(
+        self,
+        path: str = "dev-1",
+        product_name: str = "Mock Security Key",
+        capabilities: int = CAPABILITY.CBOR | CAPABILITY.WINK,
+    ):
         self.descriptor = SimpleNamespace(
             path=path,
-            product_name="Mock Security Key",
+            product_name=product_name,
             vid=0x1050,
             pid=0x0407,
         )
+        self.capabilities = capabilities
         self.closed = False
 
     def close(self) -> None:
@@ -254,3 +261,34 @@ def test_missing_device_and_unsupported_credman():
     )
     with pytest.raises(PinRequiredError):
         mgr_no_pin.list_credentials(pin="123456")
+
+
+def test_list_devices_surfaces_u2f_only_non_ctap2_device():
+    u2f_dev = _FakeDevice(
+        path="u2f-1",
+        product_name="Yubikey 4 OTP+U2F+CCID",
+        capabilities=CAPABILITY.WINK,
+    )
+
+    def raise_no_ctap2(_dev):
+        raise ValueError("Device does not support CTAP2.")
+
+    mgr = FidoManager(
+        device_lister=lambda: iter([u2f_dev]),
+        ctap2_factory=raise_no_ctap2,
+    )
+
+    devices = mgr.list_devices()
+    assert len(devices) == 1
+    assert devices[0].product_name == "Yubikey 4 OTP+U2F+CCID"
+    assert devices[0].vid_hex == "0x1050"
+    assert devices[0].pid_hex == "0x0407"
+    assert devices[0].supports_ctap2 is False
+    assert devices[0].supports_cred_mgmt is False
+    assert devices[0].versions == ["U2F_V2"]
+    assert "CTAP2 / FIDO2 not supported" in (devices[0].status_note or "")
+    assert "U2F" in (devices[0].status_note or "")
+    assert u2f_dev.closed is True
+
+    with pytest.raises(UnsupportedOperationError, match="CTAP2 / FIDO2 not supported"):
+        mgr.list_credentials(pin="123456")

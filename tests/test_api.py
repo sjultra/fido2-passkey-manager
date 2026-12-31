@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from fido2.hid import CAPABILITY
 
 from fido2_passkey_manager.app import create_app
 from fido2_passkey_manager.fido_service import FidoManager
@@ -107,3 +108,33 @@ def test_session_unlock_list_delete_and_lock():
     # Lock clears volatile PIN
     client.post("/api/session/lock", headers=headers)
     assert client.post("/api/credentials/list", headers=headers, json={}).status_code == 401
+
+
+def test_api_surfaces_non_ctap2_device_and_returns_501_on_list():
+    u2f_dev = _FakeDevice(
+        path="u2f-1",
+        product_name="Yubikey 4 OTP+U2F+CCID",
+        capabilities=CAPABILITY.WINK,
+    )
+
+    def raise_no_ctap2(_dev):
+        raise ValueError("Device does not support CTAP2.")
+
+    mgr = FidoManager(
+        device_lister=lambda: iter([u2f_dev]),
+        ctap2_factory=raise_no_ctap2,
+    )
+    client = TestClient(create_app(manager=mgr, session_token="secret-token"))
+    headers = {"X-CSRF-Token": "secret-token"}
+
+    devs = client.get("/api/devices", headers=headers)
+    assert devs.status_code == 200
+    body = devs.json()
+    assert len(body) == 1
+    assert body[0]["supports_ctap2"] is False
+    assert body[0]["versions"] == ["U2F_V2"]
+    assert "CTAP2 / FIDO2 not supported" in body[0]["status_note"]
+
+    resp = client.post("/api/credentials/list", headers=headers, json={"pin": "123456"})
+    assert resp.status_code == 501
+    assert "CTAP2 / FIDO2 not supported" in resp.json()["detail"]

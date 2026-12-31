@@ -450,11 +450,43 @@
       const grid = $("deviceGrid");
       grid.replaceChildren();
       const dev = state.devices.find((d) => d.path === state.selectedPath);
+      const pinInput = $("pinInput");
+      const loadBtn = $("loadCredsBtn");
+      const changePinBtn = $("changePinBtn");
+      const capacityBadge = $("capacitySummary");
+
       if (!dev) {
         $("capBadge").textContent = "No device";
         $("capBadge").className = "badge warn";
+        pinInput.disabled = false;
+        loadBtn.disabled = false;
+        changePinBtn.disabled = false;
+        capacityBadge.textContent = "PIN required";
         addStat(grid, "Status", "Plug in a FIDO2 security key and click Refresh Devices");
         return;
+      }
+
+      if (dev.supports_ctap2 === false) {
+        $("capBadge").textContent = "CTAP2 / FIDO2 Not Supported";
+        $("capBadge").className = "badge warn";
+        pinInput.disabled = true;
+        loadBtn.disabled = true;
+        changePinBtn.disabled = true;
+        capacityBadge.textContent = "Unavailable (no CTAP2)";
+
+        addStat(grid, "Product", dev.product_name || "FIDO Authenticator");
+        addStat(grid, "Status", dev.status_note || "CTAP2 / FIDO2 not supported");
+        addStat(grid, "VID / PID", `${dev.vid_hex || "-"} / ${dev.pid_hex || "-"}`, true);
+        addStat(grid, "Versions", (dev.versions || []).join(", ") || "-");
+        addStat(grid, "HID Path", dev.path || "-", true);
+        return;
+      }
+
+      pinInput.disabled = false;
+      loadBtn.disabled = false;
+      changePinBtn.disabled = false;
+      if (!state.inventory) {
+        capacityBadge.textContent = "PIN required";
       }
 
       $("capBadge").textContent = dev.supports_cred_mgmt ? "CredMgmt Supported" : "CredMgmt Unsupported";
@@ -515,7 +547,10 @@
           devices.forEach((d, idx) => {
             const opt = document.createElement("option");
             opt.value = d.path;
-            opt.textContent = `${d.product_name || "Authenticator"} (${d.firmware_version || "?"}) #${idx + 1}`;
+            const detail = d.supports_ctap2 === false
+              ? "U2F / no CTAP2"
+              : d.firmware_version || "?";
+            opt.textContent = `${d.product_name || "Authenticator"} (${detail}) #${idx + 1}`;
             sel.appendChild(opt);
           });
           if (!state.selectedPath || !devices.some((d) => d.path === state.selectedPath)) {
@@ -524,6 +559,7 @@
           sel.value = state.selectedPath;
         }
         renderSelectedDevice();
+        renderCredentials();
       } catch (err) {
         showBanner("error", err.message);
       }
@@ -547,9 +583,16 @@
       if (!state.inventory) {
         $("credCount").textContent = "0";
         $("exportJsonBtn").disabled = true;
+        const dev = state.devices.find((d) => d.path === state.selectedPath);
         const msg = document.createElement("div");
         msg.className = "empty";
-        msg.textContent = 'Enter your FIDO2 PIN above and click "Load Passkeys" to enumerate credentials on the key.';
+        if (dev && dev.supports_ctap2 === false) {
+          msg.textContent =
+            dev.status_note ||
+            "CTAP2 / FIDO2 not supported by this authenticator. Discoverable passkeys cannot be enumerated.";
+        } else {
+          msg.textContent = 'Enter your FIDO2 PIN above and click "Load Passkeys" to enumerate credentials on the key.';
+        }
         list.appendChild(msg);
         return;
       }
